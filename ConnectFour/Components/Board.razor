@@ -1,0 +1,145 @@
+@using System.Drawing
+@inject GameState State
+
+<div class="game-layout" style="@BoardStyle">
+    <section class="game-card" aria-label="Connect Four game">
+        <div class="game-topline">
+            <div>
+                <p class="kicker">THE MATCH</p>
+                <h2>Player arena</h2>
+            </div>
+            <div class="move-count"><strong>@State.MoveCount</strong><span> / 42 moves</span></div>
+        </div>
+
+        <div class="players-row">
+            <div class="player-badge @(State.PlayerTurn == 1 ? "active" : "") @(State.Winner == 1 ? "winner" : "")">
+                <span class="player-disc p1">1</span><span><strong>Player 1</strong><small>@(State.Winner == 1 ? "Winner" : State.PlayerTurn == 1 ? "Your turn" : "Waiting")</small></span>
+            </div>
+            <div class="versus">VS</div>
+            <div class="player-badge @(State.PlayerTurn == 2 ? "active" : "") @(State.Winner == 2 ? "winner" : "")">
+                <span class="player-disc p2">2</span><span><strong>Player 2</strong><small>@(State.Winner == 2 ? "Winner" : State.PlayerTurn == 2 ? "Your turn" : "Waiting")</small></span>
+            </div>
+        </div>
+
+        <div class="status-line" role="status" aria-live="polite">
+            @if (State.Winner is int winner)
+            {
+                <span class="status-winner">Player @winner wins! Four connected counters.</span>
+            }
+            else if (State.IsDraw)
+            {
+                <span class="status-draw">It's a draw. The board is full.</span>
+            }
+            else
+            {
+                <span>Player @State.PlayerTurn — choose a column below.</span>
+            }
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(_errorMessage))
+        {
+            <p class="game-error" role="alert">@_errorMessage</p>
+        }
+
+        <div class="column-controls" aria-label="Drop a counter in a column">
+            @for (var column = 0; column < GameState.ColumnCount; column++)
+            {
+                var selectedColumn = column;
+                <button class="drop-control" type="button"
+                        title="Drop a counter in column @(column + 1)"
+                        aria-label="Drop a counter in column @(column + 1)"
+                        disabled="@(State.IsGameOver || State.IsColumnFull(column))"
+                        @onclick="() => PlayPiece(selectedColumn)">
+                    <span aria-hidden="true">↓</span><small>@(column + 1)</small>
+                </button>
+            }
+        </div>
+
+        <div class="board-frame">
+            @{ var lastMove = State.Moves.LastOrDefault(); }
+            <div class="board-grid" role="grid" aria-label="Six rows and seven columns">
+                @for (var row = 0; row < GameState.RowCount; row++)
+                {
+                    @for (var column = 0; column < GameState.ColumnCount; column++)
+                    {
+                        var value = State.GetCell(row, column);
+                        var winning = State.IsWinningCell(row, column);
+                        var isLastMove = lastMove is not null && lastMove.Column == column + 1 && lastMove.LandingRow == GameState.RowCount - row;
+                        var cellDescription = value == 0 ? "empty" : $"Player {value}";
+                        <div class="board-cell" role="gridcell" aria-label="Row @(row + 1), column @(column + 1), @cellDescription">
+                            @if (value == 0)
+                            {
+                                <span class="counter empty" aria-hidden="true"></span>
+                            }
+                            else
+                            {
+                                <span class="counter @(value == 1 ? "counter-one" : "counter-two") @(winning ? "winning-counter" : "") @(isLastMove ? "last-dropped" : "")" aria-hidden="true">@value</span>
+                            }
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+
+        <div class="game-actions">
+            <button class="reset-button" type="button" @onclick="ResetGame">↻ New game</button>
+            <span class="action-hint">Select a numbered arrow to make a move.</span>
+        </div>
+        <div class="legend"><span><i class="legend-dot p1"></i> Player 1</span><span><i class="legend-dot p2"></i> Player 2</span><span class="legend-note">Winning counters receive a gold outline.</span></div>
+    </section>
+
+    <aside class="ledger-card" aria-label="Move history">
+        <div class="ledger-heading"><div><p class="kicker">ADDITIONAL FEATURE</p><h2>Move ledger</h2></div><span class="ledger-count">@State.Moves.Count</span></div>
+        <p class="ledger-intro">A live record of every successful drop in this game.</p>
+        @if (State.Moves.Count == 0)
+        {
+            <div class="ledger-empty"><span class="empty-mark">—</span><strong>No moves yet</strong><p>Make the first move to start the match record.</p></div>
+        }
+        else
+        {
+            <ol class="move-list">
+                @foreach (var move in State.Moves)
+                {
+                    <li class="move-row">
+                        <span class="move-number">@move.MoveNumber.ToString("00")</span>
+                        <span class="move-player @(move.Player == 1 ? "move-p1" : "move-p2")">P@move.Player</span>
+                        <span class="move-description">Column @move.Column</span>
+                        <span class="move-position">Row @move.LandingRow</span>
+                    </li>
+                }
+            </ol>
+        }
+        <div class="ledger-footnote"><strong>Move history</strong><span>Clears when you start a new game.</span></div>
+    </aside>
+</div>
+
+@code {
+    // These component parameters follow the Microsoft tutorial's colour-customisation exercise.
+    [Parameter] public Color BoardColor { get; set; } = Color.FromArgb(35, 58, 53);
+    [Parameter] public Color Player1Color { get; set; } = Color.FromArgb(166, 75, 66);
+    [Parameter] public Color Player2Color { get; set; } = Color.FromArgb(224, 190, 105);
+
+    private string _errorMessage = string.Empty;
+
+    protected override void OnInitialized()
+    {
+        State.ResetBoard();
+    }
+
+    private string BoardStyle => $"--board-bg:{ToCss(BoardColor)};--player1:{ToCss(Player1Color)};--player2:{ToCss(Player2Color)}";
+
+    // Convert System.Drawing.Color to CSS hex without a platform-specific GDI dependency.
+    private static string ToCss(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+
+    private void PlayPiece(int column)
+    {
+        _errorMessage = string.Empty;
+        State.TryPlayPiece(column, out _, out _errorMessage);
+    }
+
+    private void ResetGame()
+    {
+        State.ResetBoard();
+        _errorMessage = string.Empty;
+    }
+}
